@@ -114,11 +114,16 @@ export default {
                     },
                 },
 
+                interaction: {
+                    mode: "index",
+                    intersect: false,
+                },
+
                 elements: {
                     point: {
                         // Hide points on chart unless mouse-over
                         radius: 0,
-                        hitRadius: 100,
+                        hitRadius: 10,
                     },
                 },
                 scales: {
@@ -145,6 +150,8 @@ export default {
                         },
                     },
                     y: {
+                        beginAtZero: true,
+                        min: 0,
                         title: {
                             display: true,
                             text: this.$t("respTime"),
@@ -168,7 +175,7 @@ export default {
                 bounds: "ticks",
                 plugins: {
                     tooltip: {
-                        mode: "nearest",
+                        mode: "index",
                         intersect: false,
                         padding: 10,
                         backgroundColor: this.$root.theme === "light" ? "rgba(212,232,222,1.0)" : "rgba(32,42,38,1.0)",
@@ -177,12 +184,13 @@ export default {
                         // No longer rely solely on datasetIndex === 0; we want to hide tooltips only for the bars
                         filter: function (tooltipItem) {
                             const ds = tooltipItem?.chart?.data?.datasets?.[tooltipItem.datasetIndex];
-                            return ds && ds.type !== "bar";
+                            return ds && ds.type !== "bar" && tooltipItem.parsed?.y != null;
                         },
+                        itemSort: (a, b) => b.datasetIndex - a.datasetIndex,
                         callbacks: {
                             label: (context) => {
                                 const label = context.dataset.label;
-                                return `${label} ${new Intl.NumberFormat().format(context.parsed.y)} ms`;
+                                return `${label}: ${new Intl.NumberFormat().format(context.parsed.y)} ms`;
                             },
                         },
                     },
@@ -417,6 +425,8 @@ export default {
                         data: pingData,
                         fill: "origin",
                         tension: 0.2,
+                        cubicInterpolationMode: "monotone",
+                        pointHoverRadius: 4,
                         borderColor: "#4ABF74",
                         backgroundColor: "#4ABF7438",
                         yAxisID: "y",
@@ -545,30 +555,39 @@ export default {
                     {
                         // minimum ping chart
                         data: minPingData,
-                        fill: "origin",
+                        fill: false,
                         tension: 0.2,
-                        borderColor: "#126331",
-                        backgroundColor: "#2F9C5914",
+                        cubicInterpolationMode: "monotone",
+                        borderColor: "rgba(18, 99, 49, 0.55)",
+                        borderWidth: 1,
+                        borderDash: [3, 3],
+                        pointHoverRadius: 2,
                         yAxisID: "y",
                         label: this.$t("minPing"),
                     },
                     {
                         // average ping chart
                         data: avgPingData,
-                        fill: "origin",
+                        fill: false,
                         tension: 0.2,
+                        cubicInterpolationMode: "monotone",
                         borderColor: "#5CDD8B",
-                        backgroundColor: "#5CDD8B06",
+                        borderWidth: 2,
+                        pointHoverRadius: 4,
                         yAxisID: "y",
                         label: this.$t("avgPing"),
                     },
                     {
-                        // maximum ping chart
+                        // maximum ping chart (fills the range down to minPingData)
                         data: maxPingData,
-                        fill: "origin",
+                        fill: 0,
                         tension: 0.2,
-                        borderColor: "#21b55a",
-                        backgroundColor: "#1E7A4214",
+                        cubicInterpolationMode: "monotone",
+                        borderColor: "rgba(33, 181, 90, 0.55)",
+                        backgroundColor: "rgba(92, 221, 139, 0.14)",
+                        borderWidth: 1,
+                        borderDash: [3, 3],
+                        pointHoverRadius: 2,
                         yAxisID: "y",
                         label: this.$t("maxPing"),
                     },

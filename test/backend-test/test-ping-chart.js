@@ -1,5 +1,12 @@
 const { describe, test } = require("node:test");
 const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const pingChartSource = fs.readFileSync(
+    path.join(__dirname, "../../src/components/PingChart.vue"),
+    "utf8"
+);
 
 /**
  * Extracts the ping value filtering logic from PingChart.vue pushDatapoint().
@@ -46,5 +53,29 @@ describe("PingChart pushDatapoint filtering", () => {
         const datapoint = { up: 3, down: 0, avgPing: 42, minPing: 30, maxPing: 55 };
         const result = filterPingValue(datapoint);
         assert.strictEqual(result, 42);
+    });
+});
+
+describe("PingChart clarity configuration (#5524)", () => {
+    test("Y-axis starts at zero to prevent misleading scale distortion", () => {
+        assert.match(pingChartSource, /beginAtZero:\s*true/);
+        assert.match(pingChartSource, /min:\s*0/);
+    });
+
+    test("line datasets use monotone interpolation to prevent negative spline overshoot", () => {
+        const matches = pingChartSource.match(/cubicInterpolationMode:\s*"monotone"/g) || [];
+        assert.strictEqual(matches.length, 4, "expected monotone interpolation on all 4 line datasets");
+    });
+
+    test("tooltip and interaction use index mode without intersection", () => {
+        const modeMatches = pingChartSource.match(/mode:\s*"index"/g) || [];
+        assert.strictEqual(modeMatches.length, 2, "expected mode: \"index\" on interaction and tooltip");
+        assert.match(pingChartSource, /itemSort:\s*\(a,\s*b\)\s*=>\s*b\.datasetIndex\s*-\s*a\.datasetIndex/);
+    });
+
+    test("min/max range fills between min and max rather than overlapping to origin", () => {
+        assert.match(pingChartSource, /fill:\s*0/);
+        assert.doesNotMatch(pingChartSource, /backgroundColor:\s*"#2F9C5914"/);
+        assert.doesNotMatch(pingChartSource, /backgroundColor:\s*"#1E7A4214"/);
     });
 });
