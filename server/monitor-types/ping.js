@@ -73,7 +73,10 @@ function pingAsync(
             destAddr = destAddr.slice(1, -1);
         }
     } catch (e) {
-        // ignore
+        // Zone IDs like `fe80::1%eth0` fail WHATWG URL parsing; still strip outer brackets if present
+        if (destAddr.startsWith("[") && destAddr.endsWith("]")) {
+            destAddr = destAddr.slice(1, -1);
+        }
     }
 
     return new Promise((resolve, reject) => {

@@ -3277,6 +3277,7 @@ import ProxyDialog from "../components/ProxyDialog.vue";
 import TagsManager from "../components/TagsManager.vue";
 import {
     genSecret,
+    isIPv6LinkLocalWithZone,
     MIN_INTERVAL_SECOND,
     PING_GLOBAL_TIMEOUT_MAX,
     PING_PER_REQUEST_TIMEOUT_MAX,
@@ -4246,8 +4247,11 @@ message HealthCheckResponse {
 
                 // Root zone "." is valid for DNS but not recognized by isFQDN
                 const isRootZone = this.monitor.type === "dns" && hostname === ".";
+                const isPingIPv6LinkLocal =
+                    this.monitor.type === "ping" && isIPv6LinkLocalWithZone(hostname, (ip) => isIP(ip, 6));
                 if (
                     !isRootZone &&
+                    !isPingIPv6LinkLocal &&
                     !isFQDN(hostname, {
                         allow_wildcard: this.monitor.type === "dns",
                         require_tld: false,

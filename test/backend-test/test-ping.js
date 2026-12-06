@@ -1,5 +1,6 @@
 const { describe, test } = require("node:test");
 const assert = require("node:assert");
+const net = require("node:net");
 const cp = require("node:child_process");
 const os = require("node:os");
 const { EventEmitter } = require("node:events");
@@ -7,6 +8,7 @@ const iconv = require("iconv-lite");
 const ping = require("../../server/modules/ping");
 const { convertToUTF8, getWindowsCodepage, toEncodingName } = require("../../server/modules/ping/lib/encoding");
 const { pingAsync } = require("../../server/monitor-types/ping");
+const { isIPv6LinkLocalWithZone } = require("../../src/util");
 
 // "Request timed out." as printed by ping.exe, per Windows console (OEM) codepage.
 // cp864 is left out because iconv-lite has no Arabic letters for it.
@@ -183,3 +185,107 @@ async function probeFakePing(chunks, platform) {
         os.platform = realPlatform;
     }
 }
+
+describe("IPv6 link-local zone ID support (#8330)", () => {
+    test("accepts valid IPv6 link-local addresses with zone IDs", () => {
+        const valid = ["fe80::1%eth0", "fe80::1%enp3s0", "fe80::1%12", "FE80::1%br-0.1", "[fe80::1%eth0]"];
+        for (const addr of valid) {
+            assert.strictEqual(isIPv6LinkLocalWithZone(addr, net.isIPv6), true, `Expected valid: ${addr}`);
+        }
+    });
+
+    test("rejects missing, invalid, non-link-local, or unsafe zone IDs", () => {
+        const invalid = [
+            "fe80::1",
+            "fe80::1%",
+            "fe80::1%-eth0",
+            "fe80::1%eth0;id",
+            "fe80::1%a%b",
+            "2001:db8::1%eth0",
+            "127.0.0.1%eth0",
+        ];
+        for (const addr of invalid) {
+            assert.strictEqual(isIPv6LinkLocalWithZone(addr, net.isIPv6), false, `Expected invalid: ${addr}`);
+        }
+    });
+
+    test("ping.promise.probe enables IPv6 and passes zone ID intact", async () => {
+        let capturedArgs = null;
+        const child = new EventEmitter();
+        child.stdout = new EventEmitter();
+        child.stderr = new EventEmitter();
+        const realSpawn = cp.spawn;
+        const realPlatform = os.platform;
+        cp.spawn = (_cmd, args) => {
+            capturedArgs = args;
+            setImmediate(() => {
+                child.stdout.emit(
+                    "data",
+                    Buffer.from(
+                        [
+                            "PING fe80::1%eth0 (fe80::1%eth0) 56 data bytes",
+                            "64 bytes from fe80::1%eth0: icmp_seq=1 ttl=64 time=1.23 ms",
+                            "",
+                            "--- fe80::1%eth0 ping statistics ---",
+                            "1 packets transmitted, 1 received, 0% packet loss, time 0ms",
+                            "rtt min/avg/max/mdev = 1.230/1.230/1.230/0.000 ms",
+                            "",
+                        ].join("\n")
+                    )
+                );
+                child.emit("close", 0);
+            });
+            return child;
+        };
+        os.platform = () => "linux";
+
+        try {
+            const res = await ping.promise.probe("fe80::1%eth0", { v6: false, min_reply: 1 });
+            assert.strictEqual(res.alive, true);
+            assert.strictEqual(capturedArgs.at(-1), "fe80::1%eth0");
+        } finally {
+            cp.spawn = realSpawn;
+            os.platform = realPlatform;
+        }
+    });
+
+    test("pingAsync strips outer brackets while preserving zone ID", async () => {
+        let capturedArgs = null;
+        const child = new EventEmitter();
+        child.stdout = new EventEmitter();
+        child.stderr = new EventEmitter();
+        const realSpawn = cp.spawn;
+        const realPlatform = os.platform;
+        cp.spawn = (_cmd, args) => {
+            capturedArgs = args;
+            setImmediate(() => {
+                child.stdout.emit(
+                    "data",
+                    Buffer.from(
+                        [
+                            "PING fe80::1%eth0 (fe80::1%eth0) 56 data bytes",
+                            "64 bytes from fe80::1%eth0: icmp_seq=1 ttl=64 time=2.50 ms",
+                            "",
+                            "--- fe80::1%eth0 ping statistics ---",
+                            "1 packets transmitted, 1 received, 0% packet loss, time 0ms",
+                            "rtt min/avg/max/mdev = 2.500/2.500/2.500/0.000 ms",
+                            "",
+                        ].join("\n")
+                    )
+                );
+                child.emit("close", 0);
+            });
+            return child;
+        };
+        os.platform = () => "linux";
+
+        try {
+            const time = await pingAsync("[fe80::1%eth0]", false, 1, "", true, 56, 1, 1);
+            assert.strictEqual(time, 2.5);
+            assert.strictEqual(capturedArgs.at(-1), "fe80::1%eth0");
+        } finally {
+            cp.spawn = realSpawn;
+            os.platform = realPlatform;
+        }
+    });
+});

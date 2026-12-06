@@ -28,8 +28,14 @@ function _probe(addr, config) {
     // Do not reassign function argument
     var _config = config || {};
 
-    // An IPv6 literal is only reachable over IPv6, whatever the caller asked
-    var isIPv6Literal = net.isIPv6(addr.replace(/^\[|\]$/g, ''));
+    // An IPv6 literal (with optional RFC 4007 zone ID) is only reachable over IPv6, whatever the caller asked
+    var bareAddr = addr.replace(/^\[|\]$/g, '');
+    var zoneIndex = bareAddr.indexOf('%');
+    var ipPart = zoneIndex !== -1 ? bareAddr.slice(0, zoneIndex) : bareAddr;
+    var zonePart = zoneIndex !== -1 ? bareAddr.slice(zoneIndex + 1) : '';
+    var isIPv6Literal =
+        net.isIPv6(ipPart) &&
+        (zoneIndex === -1 || /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(zonePart));
     if (isIPv6Literal) {
         _config.v6 = true;
     } else if (_config.v6 === undefined) {

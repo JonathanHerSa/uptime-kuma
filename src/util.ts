@@ -693,3 +693,62 @@ export async function checkFetch(res: Response): Promise<void> {
         throw new Error("Response is not in JSON format");
     }
 }
+
+const IPV6_ZONE_ID_REGEX = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const IPV6_LINK_LOCAL_PREFIX_REGEX = /^fe[89ab][0-9a-f]:/i;
+
+/**
+ * Split an IPv6 address with an RFC 4007 zone identifier (`addr%zone`).
+ * Strips a single pair of outer brackets if present.
+ * @param address Raw address string
+ * @returns Object with `ip` and `zone`, or `null` if no single `%` separator exists
+ */
+export function splitIPv6Zone(address: string): { ip: string; zone: string } | null {
+    if (typeof address !== "string") {
+        return null;
+    }
+
+    let trimmed = address.trim();
+    if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+        trimmed = trimmed.slice(1, -1);
+    }
+
+    const firstPercent = trimmed.indexOf("%");
+    if (firstPercent === -1 || trimmed.indexOf("%", firstPercent + 1) !== -1) {
+        return null;
+    }
+
+    return {
+        ip: trimmed.slice(0, firstPercent),
+        zone: trimmed.slice(firstPercent + 1),
+    };
+}
+
+/**
+ * Validate an RFC 4007 zone identifier (network interface name or numeric index).
+ * Rejects leading hyphens, whitespace, and shell/argument metacharacters.
+ * @param zone Zone identifier string
+ * @returns True if valid
+ */
+export function isValidIPv6ZoneId(zone: string): boolean {
+    return IPV6_ZONE_ID_REGEX.test(zone);
+}
+
+/**
+ * Check whether `address` is an IPv6 link-local (`fe80::/10`) address with a valid zone identifier.
+ * @param address Hostname or IP string to check
+ * @param isIPv6Fn Predicate returning true when the bare IP portion is valid IPv6
+ * @returns True if `address` is a valid link-local IPv6 address with zone ID
+ */
+export function isIPv6LinkLocalWithZone(address: string, isIPv6Fn: (ip: string) => boolean): boolean {
+    const parts = splitIPv6Zone(address);
+    if (!parts) {
+        return false;
+    }
+
+    return (
+        isValidIPv6ZoneId(parts.zone) &&
+        isIPv6Fn(parts.ip) &&
+        IPV6_LINK_LOCAL_PREFIX_REGEX.test(parts.ip)
+    );
+}
